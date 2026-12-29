@@ -1,0 +1,90 @@
+// Sample rSpot policy for C# services demonstrating all three GitHub annotation levels:
+//   - error -> ::error   (fails the workflow check)
+//   - warn  -> ::warning (annotates without failing on its own)
+//   - info  -> ::notice  (advisory annotation)
+
+source CSharp from "**/*.cs" excluding "**/obj/**", "**/bin/**", "**/Generated/**" {
+  ignore comments "//", "/*".."*/"
+  ignore strings "\"", "@\"".."\"" except "$\"".."{"
+
+  pattern raw_output = ("Console" | "Debug") "." "WriteLine"
+
+  warn NO_RAW_OUTPUT
+    forbid kind:raw_output parens
+    message "Avoid '{kind}' in application code."
+    why "Use structured logging instead of raw console or debug output."
+
+  warn NO_DATETIME_NOW
+    forbid "DateTime" "." "Now"
+    excluding "**/Tests/**"
+    message "Use 'DateTime.UtcNow' instead of 'DateTime.Now'."
+    why "Local wall-clock time causes timezone and DST bugs."
+
+  info SUPPRESS_EMPTY_REASON
+    forbid "SuppressMessage" parens match ("Justification" "=" reason:str)
+    where reason.unquote().trim() == ""
+    message "SuppressMessage has an empty justification ({reason})."
+    why "Provide a meaningful explanation instead of a blank string."
+
+  pattern route_verb = "MapGet" | "MapPost" | "MapPut" | "MapDelete"
+
+  fact Route match verb:route_verb "(" path:str "," ident ("." ident)* ")" chain:("." ident "(" str? ")")* {
+    has_tags = chain contains ".WithTags("
+  }
+
+  error DUPLICATE_ROUTE
+    unique Route by (verb, path)
+    message "Route '{verb} {path.unquote()}' is registered more than once."
+    why "Each HTTP verb and path combination must map to a single handler."
+}
+
+test "Flags Console.WriteLine in application code." on CSharp """
+  Console.WriteLine("starting");
+""" expect NO_RAW_OUTPUT at 1
+
+test "Flags Debug.WriteLine in application code." on CSharp """
+  Debug.WriteLine("trace");
+""" expect NO_RAW_OUTPUT at 1
+
+test "Ignores DateTime.Now in comments and plain strings." on CSharp """
+  // DateTime.Now
+  var msg = "DateTime.Now";
+  var raw = @"DateTime.Now";
+""" expect none
+
+test "Flags DateTime.Now inside an interpolated string." on CSharp """
+  var label = $"at-{DateTime.Now}";
+""" expect NO_DATETIME_NOW at 1
+
+test "Flags SuppressMessage with blank Justification." on CSharp """
+  [SuppressMessage("Design", "CA1031", Justification = "   ")]
+""" expect SUPPRESS_EMPTY_REASON at 1
+
+test "Allows SuppressMessage with a non-empty Justification." on CSharp """
+  [SuppressMessage("Style", "IDE0060", Justification = "Matches delegate signature.")]
+""" expect none
+
+test "Allows identical paths with different HTTP verbs." {
+  file "src/UsersEndpoints.cs" = """
+    app.MapGet("/users", ListUsers).WithTags("Users");
+    app.MapPost("/users", CreateUser).WithTags("Users");
+  """;
+  expect none
+}
+
+test "Flags duplicate routes across files." {
+  file "src/OrdersEndpoints.cs" = """
+    app.MapGet("/orders", ListOrders).WithTags("Orders");
+  """;
+  file "src/BillingEndpoints.cs" = """
+    app.MapGet("/orders", ListBillingOrders).WithTags("Billing");
+  """;
+  expect DUPLICATE_ROUTE at 1
+}
+
+test "Excludes DateTime.Now in Tests folders." {
+  file "src/Tests/ClockTests.cs" = """
+    var now = DateTime.Now;
+  """;
+  expect none
+}
