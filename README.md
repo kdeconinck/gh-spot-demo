@@ -18,16 +18,19 @@ GitHub Actions using `--format github`.
 
 ## How the workflow annotates PRs
 
-`rspot analyze --format github` emits GitHub Actions workflow commands directly to stdout — no extra upload action or
-`security-events` permission is needed:
+The workflow combines both GitHub PR feedback mechanisms:
 
-- `error` maps to `::error` (and exits `1` after emitting all annotations).
-- `warn` maps to `::warning`.
-- `info` maps to `::notice`.
-- Rule `why` explanations are appended to the annotation message with `%0A`.
+1. **Inline bot review comments** (`--format json` + [`.github/scripts/post_pr_review.py`](.github/scripts/post_pr_review.py))
+   — posts a single PR review (`event: COMMENT`) with one replyable comment thread per finding on changed lines
+   (deduplicated with hidden HTML markers). Findings outside the PR diff are summarized in the review body. Requires
+   `permissions: pull-requests: write` and only runs for same-repo pull requests.
+2. **Check-run annotations & CI gate** (`--format github`) — emits GitHub Actions workflow commands directly to
+   stdout (`error` → `::error`, `warn` → `::warning`, `info` → `::notice`), appending `why` explanations with `%0A`,
+   and exits `1` when any `error` finding exists.
 
 Inside Docker, the workflow mounts `$GITHUB_WORKSPACE` at `/work:ro` and passes `-e GITHUB_WORKSPACE=/work` so
-annotations on the `src` subdirectory emit repository-relative paths (`file=src/...`).
+annotations on the `src` subdirectory emit repository-relative paths (`file=src/...`). For JSON findings, it analyzes
+`.` so reported paths are already repository-relative.
 
 ## Try it locally
 
