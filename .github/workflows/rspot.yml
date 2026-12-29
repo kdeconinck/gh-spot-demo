@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   policy:
@@ -24,6 +25,30 @@ jobs:
           -v "$GITHUB_WORKSPACE:/work:ro"
           "$RSPOT_IMAGE"
           test policies/rules.rspot
+
+      - name: Generate JSON findings
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set +e
+          docker run --rm             -v "$GITHUB_WORKSPACE:/work:ro"             "$RSPOT_IMAGE"             analyze policies/rules.rspot . --format json --no-cache > findings.json
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] && [ ! -s findings.json ]; then
+            exit "$status"
+          fi
+
+      - name: Post inline PR review comments
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FINDINGS_PATH: findings.json
+        run: python3 .github/scripts/post_pr_review.py
 
       - name: Analyze source and annotate PR
         run: >-

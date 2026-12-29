@@ -9,7 +9,7 @@ public static class PaymentsEndpoints
     public static void Map(WebApplication app)
     {
         Debug.WriteLine($"payment-init-{DateTime.Now}");
-        app.MapGet("/health", CheckPayments).WithTags("Payments");
+        app.MapGet("/orders", CheckPayments).WithTags("Payments");
     }
 
     private static string CheckPayments() => "ok";
